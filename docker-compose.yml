@@ -1,0 +1,74 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15
+    container_name: logirisk_db
+    environment:
+      POSTGRES_DB: logirisk
+      POSTGRES_USER: logirisk_user
+      POSTGRES_PASSWORD: logirisk_pass
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./config/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - logirisk_network
+
+  # Flask Backend API
+  backend:
+    build: ./backend
+    container_name: logirisk_api
+    environment:
+      - DATABASE_URL=postgresql://logirisk_user:logirisk_pass@postgres:5432/logirisk
+      - FLASK_ENV=development
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - WEATHER_API_KEY=${WEATHER_API_KEY}
+    ports:
+      - "5000:5000"
+    depends_on:
+      - postgres
+    volumes:
+      - ./backend:/app
+    networks:
+      - logirisk_network
+
+  # React Frontend
+  frontend:
+    build: ./frontend
+    container_name: logirisk_frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - REACT_APP_API_URL=http://localhost:5000
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - logirisk_network
+
+  # PySpark Data Pipeline (runs as scheduled job)
+  data-pipeline:
+    build: ./data-pipeline
+    container_name: logirisk_pipeline
+    environment:
+      - DATABASE_URL=postgresql://logirisk_user:logirisk_pass@postgres:5432/logirisk
+      - WEATHER_API_KEY=${WEATHER_API_KEY}
+    depends_on:
+      - postgres
+    volumes:
+      - ./data-pipeline:/app
+      - ./data:/data
+    networks:
+      - logirisk_network
+    profiles:
+      - pipeline  # Only run when explicitly requested
+
+volumes:
+  postgres_data:
+
+networks:
+  logirisk_network:
+    driver: bridge
